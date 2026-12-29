@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="ベクターPDFの図面から線・文字を抽出し、縮尺補正してDXFへ変換。処理は端末内で完結します。">
+<meta name="application-name" content="図面PDF → DXF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PDF→DXF">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./app.css">
+<title>PDF → DXF 図面変換ツール Pro | 高精度ベクター変換</title>
+<style>
+  /* カスタムスクロールバー */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+  .dark-scroll::-webkit-scrollbar-track { background: #1e293b; }
+  .dark-scroll::-webkit-scrollbar-thumb { background: #475569; }
+  .dark-scroll::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+  canvas.flipped-x { transform: scaleX(-1); }
+  canvas.flipped-y { transform: scaleY(-1); }
+  canvas.flipped-xy { transform: scale(-1, -1); }
+  .crosshair-cursor { cursor: crosshair !important; }
+  .grab-cursor { cursor: grab; }
+  .grabbing-cursor { cursor: grabbing !important; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM14 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-lg font-bold text-slate-900 tracking-tight leading-none whitespace-nowrap">PDF → DXF 変換ツール</h1>
+            <span class="hidden sm:inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-blue-600 text-white rounded-full">PRO</span>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-0.5 hidden sm:block">高精度ベクター抽出・CAD（AC1018）完全準拠</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- セキュリティ安心バッジ -->
+        <div class="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-full text-emerald-700 text-xs font-semibold">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+          </svg>
+          <span>完全ローカル処理（外部送信なし）</span>
+        </div>
+
+        <button id="installBtn" type="button" hidden class="px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition flex items-center gap-1.5 shrink-0" aria-label="アプリをインストール" title="アプリをインストール">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 002 2h10a2 2 0 002-2v-2"/></svg>
+          <span class="hidden sm:inline">アプリ追加</span>
+        </button>
+        <button id="openGuideBtn" type="button" class="px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition flex items-center gap-1.5 shrink-0" aria-label="使い方と注意事項" title="使い方・注意">
+          <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span class="hidden sm:inline">使い方・注意</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインワークスペース（デスクトップは2カラム） -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- 左ペイン：コントロールパネル -->
+    <aside class="lg:col-span-4 xl:col-span-3 space-y-4">
+
+      <!-- 1. ファイル読み込み -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+          <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-700 inline-flex items-center justify-center text-[11px]">1</span>
+          PDFファイルを開く
+        </h2>
+
+        <div id="drop" class="relative border-2 border-dashed border-slate-300 rounded-xl p-5 text-center bg-slate-50/70 hover:bg-blue-50/50 hover:border-blue-400 transition cursor-pointer group">
+          <input id="file" type="file" accept="application/pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+          <svg class="w-8 h-8 mx-auto text-slate-400 group-hover:text-blue-500 transition mb-2" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+          </svg>
+          <p class="text-sm font-semibold text-slate-700">クリックまたはドロップ</p>
+          <p id="fileNameDisplay" class="text-xs text-slate-400 mt-1 truncate">対応形式：ベクターPDF</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 mt-3">
+          <div>
+            <label for="page" class="block text-[11px] font-semibold text-slate-600 mb-1">ページ選択</label>
+            <select id="page" disabled class="w-full text-sm rounded-lg border border-slate-300 bg-white px-2.5 py-2 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+          </div>
+          <div>
+            <label for="zoom" class="block text-[11px] font-semibold text-slate-600 mb-1">表示解像度</label>
+            <select id="zoom" class="w-full text-sm rounded-lg border border-slate-300 bg-white px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="0.75">75%</option>
+              <option value="1" selected>100%（標準）</option>
+              <option value="1.5">150%（高精細）</option>
+              <option value="2">200%（超高精細）</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 縮尺・単位設定 -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+          <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-700 inline-flex items-center justify-center text-[11px]">2</span>
+          縮尺・座標・精度設定
+        </h2>
+
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="unit" class="block text-[11px] font-semibold text-slate-600 mb-1">DXF出力単位</label>
+              <select id="unit" class="w-full text-sm rounded-lg border border-slate-300 bg-white px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="1" selected>mm</option>
+                <option value="25.4">inch</option>
+              </select>
+            </div>
+            <div>
+              <label for="curveTol" class="block text-[11px] font-semibold text-slate-600 mb-1">曲線の許容誤差</label>
+              <select id="curveTol" class="w-full text-sm rounded-lg border border-slate-300 bg-white px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="0.05">0.05mm（最高）</option>
+                <option value="0.15" selected>0.15mm（標準）</option>
+                <option value="0.4">0.40mm（軽量）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="drawingScale" class="block text-[11px] font-semibold text-slate-600 mb-1">図面縮尺</label>
+              <select id="drawingScale" class="w-full text-sm rounded-lg border border-slate-300 bg-white px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="1" selected>1 : 1（実寸）</option>
+                <option value="10">1 : 10</option>
+                <option value="20">1 : 20</option>
+                <option value="50">1 : 50</option>
+                <option value="100">1 : 100</option>
+                <option value="200">1 : 200</option>
+                <option value="250">1 : 250</option>
+                <option value="500">1 : 500</option>
+                <option value="custom">カスタム</option>
+              </select>
+            </div>
+            <div>
+              <label for="factor" class="block text-[11px] font-semibold text-slate-600 mb-1">最終倍率</label>
+              <input id="factor" type="number" min="0.000001" step="any" value="1" class="w-full text-sm rounded-lg border border-slate-300 bg-white px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+
+          <!-- 2点間クリック補正ボタン -->
+          <div class="pt-1">
+            <button id="startCalibBtn" type="button" disabled class="w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3"/>
+              </svg>
+              <span>図面上の2点をクリックして実寸補正</span>
+            </button>
+          </div>
+
+          <!-- オプションチェックボックス群 -->
+          <div class="pt-2 border-t border-slate-100 space-y-2">
+            <label class="flex items-center gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+              <input id="ptToMm" type="checkbox" checked class="w-4 h-4 rounded accent-blue-600">
+              <span>PDF単位(pt)をmmに自動換算</span>
+            </label>
+            <label class="flex items-center gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+              <input id="exportText" type="checkbox" checked class="w-4 h-4 rounded accent-blue-600">
+              <span>文字（TEXT）も抽出して出力</span>
+            </label>
+            <label class="flex items-center gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+              <input id="dedupe" type="checkbox" checked class="w-4 h-4 rounded accent-blue-600">
+              <span>微小線・重複頂点を自動整理</span>
+            </label>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+                <input id="flipX" type="checkbox" class="w-3.5 h-3.5 rounded accent-blue-600">
+                <span>左右反転</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+                <input id="flipY" type="checkbox" class="w-3.5 h-3.5 rounded accent-blue-600">
+                <span>上下反転</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. レイヤー管理（抽出後に表示） -->
+      <section id="layerPanel" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hidden">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">抽出レイヤー制御</h2>
+          <button id="toggleAllLayers" type="button" class="text-[11px] font-semibold text-blue-600 hover:underline">すべて切替</button>
+        </div>
+        <div id="layerList" class="max-h-40 overflow-y-auto space-y-1.5 pr-1"></div>
+      </section>
+
+      <!-- 4. アクションボタン -->
+      <section class="space-y-2.5">
+        <button id="previewDxf" type="button" disabled class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+          </svg>
+          <span>抽出結果をCADプレビュー</span>
+        </button>
+
+        <button id="export" type="button" disabled class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          <span>DXFファイルをダウンロード</span>
+        </button>
+      </section>
+
+    </aside>
+
+    <!-- 右ペイン：広々プレビューエリア -->
+    <section class="lg:col-span-8 xl:col-span-9 flex flex-col bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden min-h-[540px] lg:h-[calc(100vh-116px)]">
+
+      <!-- プレビューヘッダー / タブ -->
+      <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex bg-slate-200/80 p-1 rounded-xl">
+          <button id="tabPdf" type="button" class="px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition">
+            元のPDF
+          </button>
+          <button id="tabDxf" type="button" disabled class="px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-slate-500 hover:text-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition">
+            抽出DXF（CAD風）
+          </button>
+        </div>
+
+        <!-- CADプレビュー用ズーム操作 -->
+        <div id="dxfControls" class="hidden items-center gap-1.5 text-xs">
+          <button id="zoomOutBtn" type="button" class="w-7 h-7 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 font-bold text-slate-700" title="縮小">−</button>
+          <span id="dxfZoomLabel" class="px-2 font-mono font-semibold text-slate-600 min-w-[48px] text-center">100%</span>
+          <button id="zoomInBtn" type="button" class="w-7 h-7 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 font-bold text-slate-700" title="拡大">＋</button>
+          <button id="zoomResetBtn" type="button" class="px-2 h-7 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 font-semibold text-slate-600 ml-1">リセット</button>
+        </div>
+      </div>
+
+      <!-- キャリブレーション通知バー -->
+      <div id="calibBanner" class="hidden bg-blue-600 text-white px-4 py-2 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+        <span id="calibText">【縮尺補正モード】図面上の基準となる1点目をクリックしてください</span>
+        <button id="cancelCalibBtn" type="button" class="px-2.5 py-1 bg-white/20 hover:bg-white/30 rounded-lg text-xs font-semibold">キャンセル</button>
+      </div>
+
+      <!-- キャンバス表示領域 -->
+      <div id="viewer" class="flex-1 bg-slate-100 overflow-auto relative flex items-center justify-center p-4">
+        <div id="emptyState" class="text-center max-w-sm p-8">
+          <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-slate-200/70 flex items-center justify-center text-slate-400">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+          </div>
+          <h3 class="text-base font-bold text-slate-700">図面PDFを読み込んでください</h3>
+          <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+            左側のパネルからPDFを選択またはドラッグ＆ドロップすると、プレビューが表示されます。データは外部サーバーへ送信されず、お使いのブラウザ内で安全に処理されます。
+          </p>
+        </div>
+      </div>
+
+      <!-- 下部ステータスバー -->
+      <div class="px-4 py-2.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div id="status" class="font-semibold text-blue-700 flex items-center gap-2" aria-live="polite">
+          準備完了：PDFファイルを選択してください。
+        </div>
+        <div id="stats" class="flex items-center gap-2 flex-wrap text-slate-500 font-medium"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 実寸キャリブレーション入力モーダル（alert/prompt不使用） -->
+  <div id="calibModal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-5">
+      <h3 class="text-base font-bold text-slate-900 mb-1">実寸距離の入力</h3>
+      <p class="text-xs text-slate-500 mb-4">指定した2点間の「実際の長さ（mm）」を入力してください。</p>
+      <div class="mb-4">
+        <div class="text-[11px] font-semibold text-slate-500 mb-1">PDF上の計測距離：<span id="measuredPdfMm" class="text-slate-800 font-mono">-</span> mm</div>
+        <input id="calibRealInput" type="number" min="0.000001" step="any" placeholder="例：5000" class="w-full text-sm rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="calibModalCancel" type="button" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg">キャンセル</button>
+        <button id="calibModalApply" type="button" class="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">倍率を適用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 使い方・注意事項モーダル -->
+  <div id="guideModal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900">使い方・変換時のご注意</h3>
+        <button id="closeGuideBtn" type="button" class="text-slate-400 hover:text-slate-600 p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+        <p><strong class="text-slate-800">1. ベクターPDF専用：</strong>CADソフトやIllustrator等から直接出力されたPDFの線・曲線・テキストを抽出します。スキャンした紙図面や写真（ラスタ画像）は変換できません。</p>
+        <p><strong class="text-slate-800">2. 正確な縮尺合わせ：</strong>「PDF単位(pt)をmmに自動換算」をONにすると用紙サイズ実寸で出力されます。図面縮尺（例：1:100）の選択、または「図面上の2点をクリックして実寸補正」を使うとCAD上でそのまま実物寸法になります。</p>
+        <p><strong class="text-slate-800">3. プライバシー保護：</strong>すべての処理はお使いの端末のブラウザ内でのみ実行されます。機密図面が外部サーバーへアップロードされることはありません。</p>
+        <p><strong class="text-slate-800">4. DXF仕様：</strong>AutoCAD 2004以降（AC1018）準拠・Shift_JIS（ANSI_932）指定のため、AutoCAD / Jw_cad / DraftSight / BricsCAD等で幅広く読み込めます。</p>
+        <p><strong class="text-slate-800">5. アプリとして使う：</strong>対応ブラウザでは右上の「アプリ追加」からインストールできます。初回表示後は、PDF.jsを含むアプリ本体をオフラインでも開けます（PDFファイル自体は端末内で都度選択します）。iPhone / iPadではSafariの共有メニューから「ホーム画面に追加」を選んでください。</p>
+      </div>
+      <div class="mt-5 flex justify-end">
+        <button id="closeGuideBtn2" type="button" class="px-5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-lg">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+<script src="./vendor/pdf.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+const $ = id => document.getElementById(id);
+const PT_TO_MM = 25.4 / 72;
+
+// DOM参照
+const fileInput = $('file');
+const fileNameDisplay = $('fileNameDisplay');
+const pageSelect = $('page');
+const zoomSelect = $('zoom');
+const viewer = $('viewer');
+const emptyState = $('emptyState');
+const statusEl = $('status');
+const statsEl = $('stats');
+const flipXCheckbox = $('flipX');
+const flipYCheckbox = $('flipY');
+const ptToMmCheckbox = $('ptToMm');
+const exportTextCheckbox = $('exportText');
+const dedupeCheckbox = $('dedupe');
+const drawingScaleSelect = $('drawingScale');
+const factorInput = $('factor');
+const curveTolSelect = $('curveTol');
+const tabPdf = $('tabPdf');
+const tabDxf = $('tabDxf');
+const layerPanel = $('layerPanel');
+const layerList = $('layerList');
+const dxfControls = $('dxfControls');
+const dxfZoomLabel = $('dxfZoomLabel');
+
+// 状態変数
+let pdf = null;
+let fileName = 'drawing';
+let currentViewMode = 'pdf'; // 'pdf' | 'dxf'
+let lastPdfCanvas = null;
+let lastDxfCanvas = null;
+let currentPageObj = null;
+let currentPdfViewportScale = 1;
+let cachedExtract = null; // { pageNum, page, segments, texts, layers: Map }
+let hiddenLayers = new Set();
+
+// CADプレビューのズーム・パン状態
+let dxfZoom = 1;
+let dxfPanX = 0;
+let dxfPanY = 0;
+let isPanning = false;
+let panStartX = 0, panStartY = 0;
+
+// 2点間キャリブレーション状態
+let isCalibrating = false;
+let calibPoints = []; // [{x, y}] canvas座標
+let measuredPdfLengthMm = 0;
+
+if (!window.pdfjsLib) {
+  say('PDF.jsを読み込めません。インターネット接続を確認してください。', true);
+  return;
+}
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.js', document.baseURI).toString();
+
+function say(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError
+    ? 'font-semibold text-red-600 flex items-center gap-2'
+    : 'font-semibold text-blue-700 flex items-center gap-2';
+}
+
+function updatePreviewFlip() {
+  if (!lastPdfCanvas || currentViewMode !== 'pdf') return;
+  const fx = flipXCheckbox.checked, fy = flipYCheckbox.checked;
+  lastPdfCanvas.classList.remove('flipped-x', 'flipped-y', 'flipped-xy');
+  if (fx && fy) lastPdfCanvas.classList.add('flipped-xy');
+  else if (fx) lastPdfCanvas.classList.add('flipped-x');
+  else if (fy) lastPdfCanvas.classList.add('flipped-y');
+}
+
+function setViewMode(mode) {
+  currentViewMode = mode;
+  const isPdf = mode === 'pdf';
+
+  tabPdf.className = isPdf
+    ? 'px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition'
+    : 'px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-slate-500 hover:text-slate-800 transition';
+  tabDxf.className = !isPdf
+    ? 'px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition'
+    : 'px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-slate-500 hover:text-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition';
+
+  viewer.classList.toggle('bg-[#141820]', !isPdf);
+  viewer.classList.toggle('dark-scroll', !isPdf);
+  viewer.classList.toggle('bg-slate-100', isPdf);
+  dxfControls.classList.toggle('hidden', isPdf);
+  dxfControls.classList.toggle('flex', !isPdf);
+
+  if (isPdf && lastPdfCanvas) {
+    viewer.replaceChildren(lastPdfCanvas);
+    lastPdfCanvas.style.transform = '';
+    updatePreviewFlip();
+    if (isCalibrating) lastPdfCanvas.classList.add('crosshair-cursor');
+  } else if (!isPdf && lastDxfCanvas) {
+    viewer.replaceChildren(lastDxfCanvas);
+    applyDxfTransform();
+  }
+}
+
+function applyDxfTransform() {
+  if (!lastDxfCanvas) return;
+  lastDxfCanvas.style.transform = `translate(${dxfPanX}px, ${dxfPanY}px) scale(${dxfZoom})`;
+  dxfZoomLabel.textContent = `${Math.round(dxfZoom * 100)}%`;
+}
+
+// ファイル読み込み
+async function loadFile(file) {
+  if (!file || !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
+    say('PDFファイル（.pdf）を選択してください。', true);
+    return;
+  }
+  try {
+    say('PDFファイルを読み込み中…');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    fileName = file.name.replace(/\.pdf$/i, '') || 'drawing';
+    fileNameDisplay.textContent = file.name;
+    fileNameDisplay.className = 'text-xs text-blue-600 font-semibold mt-1 truncate';
+
+    pageSelect.innerHTML = '';
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = `${i} / ${pdf.numPages}`;
+      pageSelect.append(o);
+    }
+    pageSelect.disabled = false;
+    $('previewDxf').disabled = false;
+    $('export').disabled = false;
+    $('startCalibBtn').disabled = false;
+    tabDxf.disabled = true;
+    layerPanel.classList.add('hidden');
+    cachedExtract = null;
+    hiddenLayers.clear();
+
+    await renderPage();
+    say(`読み込み完了（全${pdf.numPages}ページ）。プレビューまたはダウンロードを実行できます。`);
+  } catch (e) {
+    say('PDFを開けませんでした：' + (e?.message || String(e)), true);
+  }
+}
+
+async function renderPage() {
+  if (!pdf) return;
+  const n = Number(pageSelect.value || 1);
+  const page = await pdf.getPage(n);
+  currentPageObj = page;
+  const scale = Number(zoomSelect.value) || 1;
+  currentPdfViewportScale = scale;
+
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(vp.width);
+  canvas.height = Math.ceil(vp.height);
+  canvas.className = 'max-w-full h-auto shadow-lg rounded bg-white transition-transform';
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+
+  // キャリブレーション用クリックイベント
+  canvas.addEventListener('click', handleCalibClick);
+
+  lastPdfCanvas = canvas;
+  setViewMode('pdf');
+
+  const vp1 = page.getViewport({ scale: 1 });
+  const wMm = (vp1.width * PT_TO_MM).toFixed(1);
+  const hMm = (vp1.height * PT_TO_MM).toFixed(1);
+  statsEl.innerHTML = `<span class="px-2 py-0.5 bg-slate-100 rounded-md">用紙: ${wMm}×${hMm} mm</span><span class="px-2 py-0.5 bg-slate-100 rounded-md">回転: ${page.rotate || 0}°</span>`;
+}
+
+// 2点間キャリブレーション処理
+function startCalibration() {
+  if (!lastPdfCanvas) return;
+  setViewMode('pdf');
+  isCalibrating = true;
+  calibPoints = [];
+  lastPdfCanvas.classList.add('crosshair-cursor');
+  $('calibBanner').classList.remove('hidden');
+  $('calibText').textContent = '【縮尺補正モード】図面上の基準となる「1点目」をクリックしてください';
+}
+
+function stopCalibration() {
+  isCalibrating = false;
+  calibPoints = [];
+  if (lastPdfCanvas) lastPdfCanvas.classList.remove('crosshair-cursor');
+  $('calibBanner').classList.add('hidden');
+}
+
+function handleCalibClick(e) {
+  if (!isCalibrating || !lastPdfCanvas) return;
+  const rect = lastPdfCanvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (lastPdfCanvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (lastPdfCanvas.height / rect.height);
+  calibPoints.push({ x, y });
+
+  const ctx = lastPdfCanvas.getContext('2d');
+  ctx.fillStyle = '#2563eb';
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (calibPoints.length === 1) {
+    $('calibText').textContent = '【縮尺補正モード】基準となる「2点目」をクリックしてください';
+  } else if (calibPoints.length === 2) {
+    const p1 = calibPoints[0], p2 = calibPoints[1];
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+
+    const distPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const distPt = distPx / currentPdfViewportScale;
+    measuredPdfLengthMm = distPt * PT_TO_MM;
+
+    $('measuredPdfMm').textContent = measuredPdfLengthMm.toFixed(2);
+    $('calibRealInput').value = '';
+    $('calibModal').classList.remove('hidden');
+    $('calibModal').classList.add('flex');
+    $('calibRealInput').focus();
+  }
+}
+
+// ベクトル・座標演算ヘルパー
+function mul(m, n) {
+  return [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]
+  ];
+}
+function pt(m, x, y) {
+  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+
+function subdivideCubic(p0, p1, p2, p3, tol, out, depth = 0) {
+  if (depth >= 8) { out.push(p3); return; }
+  const dx = p3[0] - p0[0], dy = p3[1] - p0[1];
+  const lenSq = dx * dx + dy * dy;
+  let d1, d2;
+  if (lenSq < 1e-9) {
+    d1 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+    d2 = Math.hypot(p2[0] - p0[0], p2[1] - p0[1]);
+  } else {
+    d1 = Math.abs((p1[0] - p3[0]) * dy - (p1[1] - p3[1]) * dx) / Math.sqrt(lenSq);
+    d2 = Math.abs((p2[0] - p3[0]) * dy - (p2[1] - p3[1]) * dx) / Math.sqrt(lenSq);
+  }
+  if (Math.max(d1, d2) <= tol) { out.push(p3); return; }
+  const p01 = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+  const p12 = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+  const p23 = [(p2[0] + p3[0]) / 2, (p2[1] + p3[1]) / 2];
+  const p012 = [(p01[0] + p12[0]) / 2, (p01[1] + p12[1]) / 2];
+  const p123 = [(p12[0] + p23[0]) / 2, (p12[1] + p23[1]) / 2];
+  const p0123 = [(p012[0] + p123[0]) / 2, (p012[1] + p123[1]) / 2];
+  subdivideCubic(p0, p01, p012, p0123, tol, out, depth + 1);
+  subdivideCubic(p0123, p123, p23, p3, tol, out, depth + 1);
+}
+
+function subdivideQuadratic(p0, p1, p2, tol, out) {
+  const c1 = [p0[0] + (2 / 3) * (p1[0] - p0[0]), p0[1] + (2 / 3) * (p1[1] - p0[1])];
+  const c2 = [p2[0] + (2 / 3) * (p1[0] - p2[0]), p2[1] + (2 / 3) * (p1[1] - p2[1])];
+  subdivideCubic(p0, c1, c2, p2, tol, out, 0);
+}
+
+function parsePdfColor(args, type) {
+  const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+  if (type === 'rgb') {
+    if (typeof args[0] === 'string') {
+      const m = args[0].match(/\d+/g);
+      if (m && m.length >= 3) return [clamp(Number(m[0])), clamp(Number(m[1])), clamp(Number(m[2]))];
+      if (args[0].startsWith('#') && args[0].length >= 7) {
+        return [parseInt(args[0].slice(1, 3), 16), parseInt(args[0].slice(3, 5), 16), parseInt(args[0].slice(5, 7), 16)];
+      }
+      return [0, 0, 0];
+    }
+    const isFloat = args.slice(0, 3).some(v => v > 0 && v < 1) || args.slice(0, 3).every(v => v === 0 || v === 1);
+    const s = isFloat ? 255 : 1;
+    return [clamp(args[0] * s), clamp(args[1] * s), clamp(args[2] * s)];
+  }
+  if (type === 'gray') {
+    const v = args[0] <= 1 ? args[0] * 255 : args[0];
+    const g = clamp(v);
+    return [g, g, g];
+  }
+  if (type === 'cmyk') {
+    const [c, m, y, k] = args.map(v => v > 1 ? v / 100 : v);
+    return [clamp(255 * (1 - c) * (1 - k)), clamp(255 * (1 - m) * (1 - k)), clamp(255 * (1 - y) * (1 - k))];
+  }
+  return [0, 0, 0];
+}
+
+function rgbToHex([r, g, b]) {
+  return [r, g, b].map(v => v.toString(16).toUpperCase().padStart(2, '0')).join('');
+}
+
+function rgbToAci([r, g, b]) {
+  if (r < 30 && g < 30 && b < 30) return 7;
+  if (r > 235 && g > 235 && b > 235) return 7;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  if (max - min < 25) return max < 128 ? 8 : 9;
+  if (r > 180 && g < 90 && b < 90) return 1;
+  if (r > 180 && g > 180 && b < 90) return 2;
+  if (r < 90 && g > 180 && b < 90) return 3;
+  if (r < 90 && g > 180 && b > 180) return 4;
+  if (r < 90 && g < 90 && b > 180) return 5;
+  if (r > 180 && g < 90 && b > 180) return 6;
+  if (r > 200 && g > 100 && b < 80) return 30;
+  return 7;
+}
+
+function cleanPoints(pts, closed, minDist) {
+  if (pts.length < 2) return [];
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = out[out.length - 1];
+    if (Math.hypot(pts[i][0] - prev[0], pts[i][1] - prev[1]) >= minDist) out.push(pts[i]);
+  }
+  if (closed && out.length > 2) {
+    const first = out[0], last = out[out.length - 1];
+    if (Math.hypot(last[0] - first[0], last[1] - first[1]) < minDist) out.pop();
+  }
+  return out.length >= 2 ? out : [];
+}
+
+function extractPathSegments(opList, tolPt, doDedupe) {
+  const OPS = pdfjsLib.OPS;
+  const segs = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  let strokeColor = [0, 0, 0];
+  let fillColor = [0, 0, 0];
+  let stack = [];
+  let pendingPaths = [];
+  let isClipPending = false;
+  const minDist = doDedupe ? Math.max(0.02, tolPt * 0.1) : 0;
+
+  for (let i = 0; i < opList.fnArray.length; i++) {
+    const fn = opList.fnArray[i];
+    const a = opList.argsArray[i] || [];
+
+    if (fn === OPS.save) { stack.push({ ctm: ctm.slice(), strokeColor: strokeColor.slice(), fillColor: fillColor.slice() }); continue; }
+    if (fn === OPS.restore) {
+      const st = stack.pop();
+      if (st) { ctm = st.ctm; strokeColor = st.strokeColor; fillColor = st.fillColor; }
+      else { ctm = [1, 0, 0, 1, 0, 0]; strokeColor = [0, 0, 0]; fillColor = [0, 0, 0]; }
+      continue;
+    }
+    if (fn === OPS.transform) { ctm = mul(ctm, a); continue; }
+
+    if (fn === OPS.setStrokeRGBColor) { strokeColor = parsePdfColor(a, 'rgb'); continue; }
+    if (fn === OPS.setStrokeGray) { strokeColor = parsePdfColor(a, 'gray'); continue; }
+    if (fn === OPS.setStrokeCMYKColor) { strokeColor = parsePdfColor(a, 'cmyk'); continue; }
+    if (fn === OPS.setFillRGBColor) { fillColor = parsePdfColor(a, 'rgb'); continue; }
+    if (fn === OPS.setFillGray) { fillColor = parsePdfColor(a, 'gray'); continue; }
+    if (fn === OPS.setFillCMYKColor) { fillColor = parsePdfColor(a, 'cmyk'); continue; }
+    if (fn === OPS.clip || fn === OPS.eoClip) { isClipPending = true; continue; }
+
+    if (fn === OPS.constructPath) {
+      const ops = a[0] || [], vals = a[1] || [];
+      let k = 0, cur = null, start = null, points = [], closed = false;
+      const push = () => {
+        if (points.length > 1) {
+          const cleaned = doDedupe ? cleanPoints(points, closed, minDist) : points;
+          if (cleaned.length > 1) pendingPaths.push({ points: cleaned, closed });
+        }
+        points = []; closed = false;
+      };
+      for (const op of ops) {
+        if (op === OPS.moveTo) { push(); cur = pt(ctm, vals[k++], vals[k++]); start = cur; points = [cur]; }
+        else if (op === OPS.lineTo) { cur = pt(ctm, vals[k++], vals[k++]); if (!points.length) points = [cur]; else points.push(cur); }
+        else if (op === OPS.curveTo) {
+          const p0 = cur || [0, 0], p1 = pt(ctm, vals[k++], vals[k++]), p2 = pt(ctm, vals[k++], vals[k++]), p3 = pt(ctm, vals[k++], vals[k++]);
+          subdivideCubic(p0, p1, p2, p3, tolPt, points); cur = p3;
+        } else if (op === OPS.curveTo2) {
+          const p0 = cur || [0, 0], p2 = pt(ctm, vals[k++], vals[k++]), p3 = pt(ctm, vals[k++], vals[k++]);
+          subdivideCubic(p0, p0, p2, p3, tolPt, points); cur = p3;
+        } else if (op === OPS.curveTo3) {
+          const p0 = cur || [0, 0], p1 = pt(ctm, vals[k++], vals[k++]), p3 = pt(ctm, vals[k++], vals[k++]);
+          subdivideCubic(p0, p1, p3, p3, tolPt, points); cur = p3;
+        } else if (op === OPS.quadraticCurveTo) {
+          const p0 = cur || [0, 0], p1 = pt(ctm, vals[k++], vals[k++]), p2 = pt(ctm, vals[k++], vals[k++]);
+          subdivideQuadratic(p0, p1, p2, tolPt, points); cur = p2;
+        } else if (op === OPS.closePath) { closed = true; cur = start; }
+        else if (op === OPS.rectangle) {
+          const x = vals[k++], y = vals[k++], w = vals[k++], h = vals[k++];
+          push();
+          const r = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(p => pt(ctm, p[0], p[1]));
+          pendingPaths.push({ points: r, closed: true });
+          cur = r[0]; start = r[0];
+        } else if (op === OPS.transform) { ctm = mul(ctm, vals.slice(k, k + 6)); k += 6; }
+      }
+      push();
+      continue;
+    }
+
+    const isStroke = [OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(fn);
+    const isFill = [OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(fn);
+    const isClose = [OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(fn);
+
+    if (isStroke || isFill) {
+      if (!isClipPending) {
+        const activeColor = isStroke ? strokeColor.slice() : fillColor.slice();
+        const layerName = `COLOR_${rgbToHex(activeColor)}`;
+        for (const p of pendingPaths) segs.push({ points: p.points, closed: p.closed || isClose, color: activeColor, layerName });
+      }
+      pendingPaths = []; isClipPending = false;
+    } else if (fn === OPS.endPath) {
+      pendingPaths = []; isClipPending = false;
+    }
+  }
+  for (const p of pendingPaths) {
+    if (!isClipPending) segs.push({ points: p.points, closed: p.closed, color: strokeColor.slice(), layerName: `COLOR_${rgbToHex(strokeColor)}` });
+  }
+  return segs;
+}
+
+async function extractTextItems(page) {
+  const tc = await page.getTextContent();
+  const texts = [];
+  for (const item of tc.items) {
+    const str = (item.str || '').trim();
+    if (!str) continue;
+    const tx = item.transform;
+    texts.push({
+      str, x: tx[4], y: tx[5],
+      height: Math.hypot(tx[0], tx[1]) || item.height || 10,
+      angle: Math.atan2(tx[1], tx[0]) * (180 / Math.PI)
+    });
+  }
+  return texts;
+}
+
+function buildCoordTransform(page, scaleMultiplier) {
+  const [minX, minY, maxX, maxY] = page.view;
+  const rot = (page.rotate || 0) % 360;
+  const fx = flipXCheckbox.checked, fy = flipYCheckbox.checked;
+  const w = maxX - minX, h = maxY - minY;
+  return (px, py) => {
+    let x = px - minX, y = py - minY;
+    if (rot === 90) { const nx = y, ny = w - x; x = nx; y = ny; }
+    else if (rot === 180) { x = w - x; y = h - y; }
+    else if (rot === 270) { const nx = h - y, ny = x; x = nx; y = ny; }
+    const effW = (rot === 90 || rot === 270) ? h : w;
+    const effH = (rot === 90 || rot === 270) ? w : h;
+    if (fx) x = effW - x;
+    if (fy) y = effH - y;
+    return [x * scaleMultiplier, y * scaleMultiplier];
+  };
+}
+
+function renderLayerControls(layersMap) {
+  layerList.innerHTML = '';
+  layerPanel.classList.remove('hidden');
+
+  for (const [layerName, info] of layersMap.entries()) {
+    const row = document.createElement('label');
+    row.className = 'flex items-center justify-between text-xs p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer select-none border border-transparent hover:border-slate-200';
+    const [r, g, b] = info.rgb;
+    const checked = !hiddenLayers.has(layerName);
+    row.innerHTML = `
+      <span class="flex items-center gap-2 truncate">
+        <input type="checkbox" ${checked ? 'checked' : ''} data-layer="${layerName}" class="w-3.5 h-3.5 rounded accent-blue-600">
+        <span class="w-3 h-3 rounded-sm border border-slate-300 shrink-0" style="background:rgb(${r},${g},${b})"></span>
+        <span class="font-mono text-[11px] text-slate-700 truncate">${layerName}</span>
+      </span>
+      <span class="text-[10px] text-slate-400 font-semibold">${info.count}</span>
+    `;
+    row.querySelector('input').addEventListener('change', e => {
+      if (e.target.checked) hiddenLayers.delete(layerName);
+      else hiddenLayers.add(layerName);
+      if (cachedExtract) renderDxfPreview(cachedExtract.page, cachedExtract.segments, cachedExtract.texts);
+    });
+    layerList.append(row);
+  }
+}
+
+function renderDxfPreview(page, segments, texts) {
+  const [minX, minY, maxX, maxY] = page.view;
+  const rot = (page.rotate || 0) % 360;
+  const w = maxX - minX, h = maxY - minY;
+  const effW = (rot === 90 || rot === 270) ? h : w;
+  const effH = (rot === 90 || rot === 270) ? w : h;
+
+  const maxSide = 1400;
+  const s = Math.min(maxSide / effW, maxSide / effH);
+  const cw = Math.max(100, Math.ceil(effW * s));
+  const ch = Math.max(100, Math.ceil(effH * s));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  canvas.className = 'shadow-2xl rounded grab-cursor';
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#141820';
+  ctx.fillRect(0, 0, cw, ch);
+
+  const transform = buildCoordTransform(page, s);
+  ctx.lineWidth = 1;
+  for (const seg of segments) {
+    if (hiddenLayers.has(seg.layerName)) continue;
+    if (seg.points.length < 2) continue;
+    const [r, g, b] = seg.color || [255, 255, 255];
+    const isDark = (r < 45 && g < 45 && b < 45);
+    ctx.strokeStyle = isDark ? '#e6edf3' : `rgb(${r},${g},${b})`;
+    ctx.beginPath();
+    const p0 = transform(seg.points[0][0], seg.points[0][1]);
+    ctx.moveTo(p0[0], ch - p0[1]);
+    for (let i = 1; i < seg.points.length; i++) {
+      const pi = transform(seg.points[i][0], seg.points[i][1]);
+      ctx.lineTo(pi[0], ch - pi[1]);
+    }
+    if (seg.closed) ctx.closePath();
+    ctx.stroke();
+  }
+
+  if (exportTextCheckbox.checked && texts.length) {
+    ctx.fillStyle = '#ffd166';
+    for (const t of texts) {
+      const tp = transform(t.x, t.y);
+      ctx.font = `${Math.max(8, t.height * s)}px sans-serif`;
+      ctx.fillText(t.str, tp[0], ch - tp[1]);
+    }
+  }
+
+  // CADプレビューのドラッグ＆パン設定（マウス・タッチ共通）
+  canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) return;
+    isPanning = true;
+    panStartX = e.clientX - dxfPanX;
+    panStartY = e.clientY - dxfPanY;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('grabbing-cursor');
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!isPanning || currentViewMode !== 'dxf') return;
+    dxfPanX = e.clientX - panStartX;
+    dxfPanY = e.clientY - panStartY;
+    applyDxfTransform();
+  });
+  const finishPan = () => {
+    isPanning = false;
+    canvas.classList.remove('grabbing-cursor');
+  };
+  canvas.addEventListener('pointerup', finishPan);
+  canvas.addEventListener('pointercancel', finishPan);
+  canvas.addEventListener('lostpointercapture', finishPan);
+
+  lastDxfCanvas = canvas;
+  tabDxf.disabled = false;
+  setViewMode('dxf');
+}
+
+function dxfForPage(page, segments, texts) {
+  const factor = Number(factorInput.value);
+  const unitVal = Number($('unit').value);
+  if (!Number.isFinite(factor) || factor <= 0) throw Error('最終倍率は0より大きい数値にしてください。');
+
+  const baseUnitFactor = ptToMmCheckbox.checked ? (PT_TO_MM / unitVal) : (1 / unitVal);
+  const scaleMultiplier = factor * baseUnitFactor;
+  const transform = buildCoordTransform(page, scaleMultiplier);
+
+  const validEntities = [];
+  const layerMap = new Map();
+
+  for (const seg of segments) {
+    if (hiddenLayers.has(seg.layerName)) continue;
+    const clean = seg.points.filter(p => p && p.every(Number.isFinite));
+    if (clean.length < 2) continue;
+    const [r, g, b] = seg.color || [0, 0, 0];
+    if (!layerMap.has(seg.layerName)) {
+      layerMap.set(seg.layerName, {
+        name: seg.layerName,
+        aci: rgbToAci([r, g, b]),
+        trueColor: ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff)
+      });
+    }
+    validEntities.push({ points: clean, closed: !!seg.closed, layer: layerMap.get(seg.layerName) });
+  }
+
+  const textLayerName = 'TEXT_NOTES';
+  const useText = exportTextCheckbox.checked && texts.length > 0;
+  const lines = [];
+  const pair = (code, val) => lines.push(String(code), String(val));
+
+  let nextHandle = 1;
+  const allocHandle = () => (nextHandle++).toString(16).toUpperCase();
+
+  const hBlockRecordTable = allocHandle(), hModelSpaceRecord = allocHandle(), hPaperSpaceRecord = allocHandle();
+  const hModelSpaceBlock = allocHandle(), hModelSpaceEndblk = allocHandle(), hPaperSpaceBlock = allocHandle(), hPaperSpaceEndblk = allocHandle();
+  const hLtypeTable = allocHandle(), hLtypeByBlock = allocHandle(), hLtypeByLayer = allocHandle(), hLtypeContinuous = allocHandle();
+  const hLayerTable = allocHandle(), hLayer0 = allocHandle(), hLayerText = useText ? allocHandle() : null;
+  const hStyleTable = allocHandle(), hStyleStandard = allocHandle(), hAppidTable = allocHandle(), hAppidAcad = allocHandle();
+  const hVportTable = allocHandle(), hViewTable = allocHandle(), hUcsTable = allocHandle(), hDimstyleTable = allocHandle();
+  const hRootDict = allocHandle(), hGroupDict = allocHandle();
+
+  for (const layer of layerMap.values()) layer.handle = allocHandle();
+  for (const ent of validEntities) ent.handle = allocHandle();
+  if (useText) for (const t of texts) t.handle = allocHandle();
+  const handSeed = nextHandle.toString(16).toUpperCase();
+
+  pair(0, 'SECTION'); pair(2, 'HEADER');
+  pair(9, '$ACADVER'); pair(1, 'AC1018');
+  pair(9, '$DWGCODEPAGE'); pair(3, 'ANSI_932');
+  pair(9, '$INSUNITS'); pair(70, unitVal === 1 ? 4 : 1);
+  pair(9, '$MEASUREMENT'); pair(70, unitVal === 1 ? 1 : 0);
+  pair(9, '$HANDSEED'); pair(5, handSeed);
+  pair(0, 'ENDSEC');
+
+  pair(0, 'SECTION'); pair(2, 'CLASSES'); pair(0, 'ENDSEC');
+
+  pair(0, 'SECTION'); pair(2, 'TABLES');
+  pair(0, 'TABLE'); pair(2, 'VPORT'); pair(5, hVportTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 0); pair(0, 'ENDTAB');
+  pair(0, 'TABLE'); pair(2, 'LTYPE'); pair(5, hLtypeTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 3);
+  pair(0, 'LTYPE'); pair(5, hLtypeByBlock); pair(330, hLtypeTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbLinetypeTableRecord'); pair(2, 'ByBlock'); pair(70, 0); pair(3, ''); pair(72, 65); pair(73, 0); pair(40, 0.0);
+  pair(0, 'LTYPE'); pair(5, hLtypeByLayer); pair(330, hLtypeTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbLinetypeTableRecord'); pair(2, 'ByLayer'); pair(70, 0); pair(3, ''); pair(72, 65); pair(73, 0); pair(40, 0.0);
+  pair(0, 'LTYPE'); pair(5, hLtypeContinuous); pair(330, hLtypeTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbLinetypeTableRecord'); pair(2, 'CONTINUOUS'); pair(70, 0); pair(3, 'Solid line'); pair(72, 65); pair(73, 0); pair(40, 0.0);
+  pair(0, 'ENDTAB');
+
+  pair(0, 'TABLE'); pair(2, 'LAYER'); pair(5, hLayerTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, layerMap.size + 1 + (useText ? 1 : 0));
+  pair(0, 'LAYER'); pair(5, hLayer0); pair(330, hLayerTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbLayerTableRecord'); pair(2, '0'); pair(70, 0); pair(62, 7); pair(6, 'CONTINUOUS'); pair(290, 1); pair(370, -3); pair(390, '0');
+  for (const layer of layerMap.values()) {
+    pair(0, 'LAYER'); pair(5, layer.handle); pair(330, hLayerTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbLayerTableRecord');
+    pair(2, layer.name); pair(70, 0); pair(62, layer.aci); pair(420, layer.trueColor); pair(6, 'CONTINUOUS'); pair(290, 1); pair(370, -3); pair(390, '0');
+  }
+  if (useText) {
+    pair(0, 'LAYER'); pair(5, hLayerText); pair(330, hLayerTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbLayerTableRecord');
+    pair(2, textLayerName); pair(70, 0); pair(62, 2); pair(6, 'CONTINUOUS'); pair(290, 1); pair(370, -3); pair(390, '0');
+  }
+  pair(0, 'ENDTAB');
+
+  pair(0, 'TABLE'); pair(2, 'STYLE'); pair(5, hStyleTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 1);
+  pair(0, 'STYLE'); pair(5, hStyleStandard); pair(330, hStyleTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbTextStyleTableRecord'); pair(2, 'STANDARD'); pair(70, 0); pair(40, 0.0); pair(41, 1.0); pair(50, 0.0); pair(71, 0); pair(42, 2.5); pair(3, 'txt'); pair(4, '');
+  pair(0, 'ENDTAB');
+
+  pair(0, 'TABLE'); pair(2, 'VIEW'); pair(5, hViewTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 0); pair(0, 'ENDTAB');
+  pair(0, 'TABLE'); pair(2, 'UCS'); pair(5, hUcsTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 0); pair(0, 'ENDTAB');
+  pair(0, 'TABLE'); pair(2, 'APPID'); pair(5, hAppidTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 1);
+  pair(0, 'APPID'); pair(5, hAppidAcad); pair(330, hAppidTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbRegAppTableRecord'); pair(2, 'ACAD'); pair(70, 0);
+  pair(0, 'ENDTAB');
+  pair(0, 'TABLE'); pair(2, 'DIMSTYLE'); pair(5, hDimstyleTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(100, 'AcDbDimStyleTable'); pair(70, 0); pair(0, 'ENDTAB');
+  pair(0, 'TABLE'); pair(2, 'BLOCK_RECORD'); pair(5, hBlockRecordTable); pair(330, '0'); pair(100, 'AcDbSymbolTable'); pair(70, 2);
+  pair(0, 'BLOCK_RECORD'); pair(5, hModelSpaceRecord); pair(330, hBlockRecordTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbBlockTableRecord'); pair(2, '*Model_Space'); pair(340, '0');
+  pair(0, 'BLOCK_RECORD'); pair(5, hPaperSpaceRecord); pair(330, hBlockRecordTable); pair(100, 'AcDbSymbolTableRecord'); pair(100, 'AcDbBlockTableRecord'); pair(2, '*Paper_Space'); pair(340, '0');
+  pair(0, 'ENDTAB'); pair(0, 'ENDSEC');
+
+  pair(0, 'SECTION'); pair(2, 'BLOCKS');
+  pair(0, 'BLOCK'); pair(5, hModelSpaceBlock); pair(330, hModelSpaceRecord); pair(100, 'AcDbEntity'); pair(8, '0'); pair(100, 'AcDbBlockBegin'); pair(2, '*Model_Space'); pair(70, 0); pair(10, 0.0); pair(20, 0.0); pair(30, 0.0); pair(3, '*Model_Space'); pair(1, '');
+  pair(0, 'ENDBLK'); pair(5, hModelSpaceEndblk); pair(330, hModelSpaceRecord); pair(100, 'AcDbEntity'); pair(8, '0'); pair(100, 'AcDbBlockEnd');
+  pair(0, 'BLOCK'); pair(5, hPaperSpaceBlock); pair(330, hPaperSpaceRecord); pair(100, 'AcDbEntity'); pair(8, '0'); pair(100, 'AcDbBlockBegin'); pair(2, '*Paper_Space'); pair(70, 0); pair(10, 0.0); pair(20, 0.0); pair(30, 0.0); pair(3, '*Paper_Space'); pair(1, '');
+  pair(0, 'ENDBLK'); pair(5, hPaperSpaceEndblk); pair(330, hPaperSpaceRecord); pair(100, 'AcDbEntity'); pair(8, '0'); pair(100, 'AcDbBlockEnd');
+  pair(0, 'ENDSEC');
+
+  pair(0, 'SECTION'); pair(2, 'ENTITIES');
+  let count = 0;
+  for (const ent of validEntities) {
+    pair(0, 'LWPOLYLINE'); pair(5, ent.handle); pair(330, hModelSpaceRecord); pair(100, 'AcDbEntity');
+    pair(8, ent.layer.name); pair(62, ent.layer.aci); pair(420, ent.layer.trueColor);
+    pair(100, 'AcDbPolyline'); pair(90, ent.points.length); pair(70, ent.closed ? 1 : 0); pair(43, 0.0);
+    for (const p of ent.points) {
+      const [x, y] = transform(p[0], p[1]);
+      pair(10, x.toFixed(6)); pair(20, y.toFixed(6));
+    }
+    count++;
+  }
+  let textCount = 0;
+  if (useText) {
+    for (const t of texts) {
+      const [x, y] = transform(t.x, t.y);
+      const h = Math.max(0.1, t.height * scaleMultiplier);
+      pair(0, 'TEXT'); pair(5, t.handle); pair(330, hModelSpaceRecord); pair(100, 'AcDbEntity'); pair(8, textLayerName);
+      pair(100, 'AcDbText'); pair(10, x.toFixed(6)); pair(20, y.toFixed(6)); pair(30, 0.0); pair(40, h.toFixed(4)); pair(1, t.str);
+      if (Math.abs(t.angle) > 0.1) pair(50, t.angle.toFixed(2));
+      pair(100, 'AcDbText');
+      textCount++;
+    }
+  }
+  pair(0, 'ENDSEC');
+
+  pair(0, 'SECTION'); pair(2, 'OBJECTS');
+  pair(0, 'DICTIONARY'); pair(5, hRootDict); pair(330, '0'); pair(100, 'AcDbDictionary'); pair(281, 1); pair(3, 'ACAD_GROUP'); pair(350, hGroupDict);
+  pair(0, 'DICTIONARY'); pair(5, hGroupDict); pair(330, hRootDict); pair(100, 'AcDbDictionary'); pair(281, 1);
+  pair(0, 'ENDSEC'); pair(0, 'EOF');
+
+  return { text: lines.join('\r\n') + '\r\n', count, textCount, layerCount: layerMap.size };
+}
+
+async function runExtract() {
+  const n = Number(pageSelect.value || 1);
+  const page = await pdf.getPage(n);
+  const opList = await page.getOperatorList();
+  const tolMm = Number(curveTolSelect.value) || 0.15;
+  const tolPt = tolMm / PT_TO_MM;
+  const segments = extractPathSegments(opList, tolPt, dedupeCheckbox.checked);
+  const texts = exportTextCheckbox.checked ? await extractTextItems(page) : [];
+
+  const layersMap = new Map();
+  for (const s of segments) {
+    if (!layersMap.has(s.layerName)) layersMap.set(s.layerName, { rgb: s.color, count: 0 });
+    layersMap.get(s.layerName).count++;
+  }
+  cachedExtract = { pageNum: n, page, segments, texts, layersMap };
+  return cachedExtract;
+}
+
+async function previewDxf() {
+  if (!pdf) return;
+  try {
+    say('図面のベクター線・テキストを抽出中…');
+    const data = await runExtract();
+    if (!data.segments.length && !data.texts.length) {
+      say('ベクター線・テキストを検出できませんでした。スキャン画像PDFの可能性があります。', true);
+      return;
+    }
+    dxfZoom = 1; dxfPanX = 0; dxfPanY = 0;
+    renderLayerControls(data.layersMap);
+    renderDxfPreview(data.page, data.segments, data.texts);
+    statsEl.innerHTML =
+      `<span class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md">ポリライン: ${data.segments.length}本</span>` +
+      `<span class="px-2 py-0.5 bg-amber-50 text-amber-700 rounded-md">テキスト: ${data.texts.length}件</span>` +
+      `<span class="px-2 py-0.5 bg-slate-100 rounded-md">レイヤー: ${data.layersMap.size}層</span>`;
+    say('抽出完了！左パネルでレイヤーのON/OFF、プレビュー上で拡大・ドラッグ確認ができます。');
+  } catch (e) {
+    say('プレビュー生成エラー：' + e.message, true);
+  }
+}
+
+async function exportDxf() {
+  if (!pdf) return;
+  try {
+    say('DXFデータを生成中…');
+    const data = cachedExtract && cachedExtract.pageNum === Number(pageSelect.value || 1) ? cachedExtract : await runExtract();
+    const result = dxfForPage(data.page, data.segments, data.texts);
+    if (!result.count && !result.textCount) {
+      say('出力対象の線データがありません。レイヤー選択をご確認ください。', true);
+      return;
+    }
+    const blob = new Blob([result.text], { type: 'application/dxf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const fx = flipXCheckbox.checked, fy = flipYCheckbox.checked;
+    const suffix = (fx && fy) ? '_mirrorXY' : fx ? '_mirrorX' : fy ? '_mirrorY' : '';
+    a.href = url;
+    a.download = `${fileName}_p${data.pageNum}${suffix}.dxf`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    say(`ダウンロード完了（線: ${result.count}本 / レイヤー: ${result.layerCount}層 / 文字: ${result.textCount}件）`);
+  } catch (e) {
+    say('DXF変換エラー：' + e.message, true);
+  }
+}
+
+// イベントリスナー
+fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
+pageSelect.addEventListener('change', () => { hiddenLayers.clear(); cachedExtract = null; renderPage(); });
+zoomSelect.addEventListener('change', renderPage);
+tabPdf.addEventListener('click', () => setViewMode('pdf'));
+tabDxf.addEventListener('click', () => { if (lastDxfCanvas) setViewMode('dxf'); });
+
+flipXCheckbox.addEventListener('change', () => {
+  updatePreviewFlip();
+  if (currentViewMode === 'dxf' && cachedExtract) renderDxfPreview(cachedExtract.page, cachedExtract.segments, cachedExtract.texts);
+});
+flipYCheckbox.addEventListener('change', () => {
+  updatePreviewFlip();
+  if (currentViewMode === 'dxf' && cachedExtract) renderDxfPreview(cachedExtract.page, cachedExtract.segments, cachedExtract.texts);
+});
+drawingScaleSelect.addEventListener('change', () => {
+  if (drawingScaleSelect.value !== 'custom') factorInput.value = drawingScaleSelect.value;
+});
+factorInput.addEventListener('input', () => { drawingScaleSelect.value = 'custom'; });
+
+$('previewDxf').addEventListener('click', previewDxf);
+$('export').addEventListener('click', exportDxf);
+
+// ズームボタン
+$('zoomInBtn').addEventListener('click', () => { dxfZoom = Math.min(8, dxfZoom * 1.25); applyDxfTransform(); });
+$('zoomOutBtn').addEventListener('click', () => { dxfZoom = Math.max(0.25, dxfZoom / 1.25); applyDxfTransform(); });
+$('zoomResetBtn').addEventListener('click', () => { dxfZoom = 1; dxfPanX = 0; dxfPanY = 0; applyDxfTransform(); });
+viewer.addEventListener('wheel', e => {
+  if (currentViewMode !== 'dxf' || !lastDxfCanvas) return;
+  e.preventDefault();
+  const delta = e.deltaY < 0 ? 1.12 : 0.89;
+  dxfZoom = Math.max(0.25, Math.min(8, dxfZoom * delta));
+  applyDxfTransform();
+}, { passive: false });
+
+// 全レイヤー切替
+$('toggleAllLayers').addEventListener('click', () => {
+  if (!cachedExtract) return;
+  const allHidden = hiddenLayers.size === cachedExtract.layersMap.size;
+  if (allHidden) hiddenLayers.clear();
+  else for (const k of cachedExtract.layersMap.keys()) hiddenLayers.add(k);
+  renderLayerControls(cachedExtract.layersMap);
+  renderDxfPreview(cachedExtract.page, cachedExtract.segments, cachedExtract.texts);
+});
+
+// キャリブレーション制御
+$('startCalibBtn').addEventListener('click', startCalibration);
+$('cancelCalibBtn').addEventListener('click', () => { stopCalibration(); renderPage(); });
+$('calibModalCancel').addEventListener('click', () => {
+  $('calibModal').classList.add('hidden');
+  $('calibModal').classList.remove('flex');
+  stopCalibration();
+  renderPage();
+});
+$('calibModalApply').addEventListener('click', () => {
+  const realMm = Number($('calibRealInput').value);
+  if (!(realMm > 0) || !(measuredPdfLengthMm > 0)) return;
+  const ratio = realMm / measuredPdfLengthMm;
+  factorInput.value = ratio.toPrecision(6);
+  drawingScaleSelect.value = 'custom';
+  $('calibModal').classList.add('hidden');
+  $('calibModal').classList.remove('flex');
+  stopCalibration();
+  renderPage();
+  say(`縮尺補正を適用しました（最終倍率: ${factorInput.value}）`);
+});
+
+// ガイドモーダル
+$('openGuideBtn').addEventListener('click', () => { $('guideModal').classList.remove('hidden'); $('guideModal').classList.add('flex'); });
+$('closeGuideBtn').addEventListener('click', () => { $('guideModal').classList.add('hidden'); $('guideModal').classList.remove('flex'); });
+$('closeGuideBtn2').addEventListener('click', () => { $('guideModal').classList.add('hidden'); $('guideModal').classList.remove('flex'); });
+
+// ドラッグ＆ドロップ
+const drop = $('drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('border-blue-500', 'bg-blue-50'); });
+drop.addEventListener('dragleave', () => { drop.classList.remove('border-blue-500', 'bg-blue-50'); });
+drop.addEventListener('drop', e => {
+  e.preventDefault();
+  drop.classList.remove('border-blue-500', 'bg-blue-50');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+})();
+</script>
+
+<script>
+(() => {
+  const installButton = document.getElementById('installBtn');
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    installButton.hidden = false;
+  });
+  installButton.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    installButton.hidden = true;
+  });
+  window.addEventListener('appinstalled', () => {
+    installButton.hidden = true;
+    installPrompt = null;
+  });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    for (const id of ['guideModal', 'calibModal']) {
+      const modal = document.getElementById(id);
+      if (!modal.classList.contains('hidden')) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+    if (document.getElementById('calibBanner') && !document.getElementById('calibBanner').classList.contains('hidden')) {
+      document.getElementById('cancelCalibBtn').click();
+    }
+  });
+})();
+</script>
+</body>
+</html>
